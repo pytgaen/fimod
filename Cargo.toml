@@ -29,8 +29,8 @@ path = "src/main.rs"
 required-features = ["fast"]
 
 [dependencies]
-monty = "=1.6.0"
-monty-types = "=1.6.0"
+monty = "=1.7.0"
+monty-types = "=1.7.0"
 getrandom = "0.4"
 clap = { version = "4", features = ["derive"] }
 clap_complete = { version = "4.6.3", features = ["unstable-dynamic"] }
@@ -51,7 +51,11 @@ hex = "0.4"
 mimalloc = "0.1"
 minijinja = { version = "3", features = ["json", "loop_controls", "preserve_order", "serde"] }
 indexmap = "2.14.0"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Host clock for sandboxed `date.today()` / `datetime.now()` / `time.time()`.
+# Same major as Monty. tz-system + tzdb-zoneinfo read the local zone like
+# `TZ` / `/etc/localtime`; tzdb-bundle-platform embeds a tzdb only where the
+# OS has none (Windows).
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 notify = { version = "8", optional = true }
 
 [profile.release]

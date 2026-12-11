@@ -1259,7 +1259,7 @@ pub fn sandbox_os_call_result(
 /// - `os.getenv(key)`: returns `None` silently when `key` is not in `allow_env` — mirrors the standard Python behavior for unset vars.
 /// - `os.environ`: returns an empty dict when denied (no raise).
 /// - `Path.*`: returns `None` (legacy behavior; proper filesystem gating lands with `[[mount]]`).
-/// - `open()` and exclusive file creation: raise `PermissionError` when filesystem access is not implemented, because returning `None` would hand mold code a non-file object.
+/// - `open()`, exclusive file creation and positional writes on an open handle (`w+b`): raise `PermissionError` when filesystem access is not implemented, because returning `None` would hand mold code a non-file object or silently drop a write.
 /// - `import` of a module Monty does not bundle (e.g. a local `.py` file): `ModuleNotFoundError`; `typing.get_type_hints()` host hints: `{}`. Both use Monty's own unserved-call answer.
 fn dispatch_os_call(function_call: OsFunctionCall, policy: &SandboxPolicy) -> OsCallOutcome {
     match function_call {
@@ -1280,7 +1280,7 @@ fn dispatch_os_call(function_call: OsFunctionCall, policy: &SandboxPolicy) -> Os
         OsFunctionCall::Time(caller) => {
             if policy.allow_clock {
                 OsCallOutcome::Value(MontyObject::float(
-                    chrono::Utc::now().timestamp_micros() as f64 / 1_000_000.0,
+                    jiff::Timestamp::now().as_microsecond() as f64 / 1_000_000.0,
                 ))
             } else {
                 OsCallOutcome::Error(permission_denied(clock_denied_message(caller.as_str())))
@@ -1298,9 +1298,9 @@ fn dispatch_os_call(function_call: OsFunctionCall, policy: &SandboxPolicy) -> Os
             OsCallOutcome::Value(lookup_env(&args.key, args.default, policy))
         }
         OsFunctionCall::GetEnviron => OsCallOutcome::Value(empty_environ()),
-        call @ (OsFunctionCall::Open(_) | OsFunctionCall::CreateExclusive(_)) => {
-            OsCallOutcome::Error(call.on_no_handler())
-        }
+        call @ (OsFunctionCall::Open(_)
+        | OsFunctionCall::CreateExclusive(_)
+        | OsFunctionCall::WriteBytesAt(_)) => OsCallOutcome::Error(call.on_no_handler()),
         OsFunctionCall::Exists(_)
         | OsFunctionCall::IsFile(_)
         | OsFunctionCall::IsDir(_)
@@ -1333,10 +1333,9 @@ fn clock_denied_message(function: &str) -> String {
 }
 
 fn current_date() -> MontyDate {
-    use chrono::{Datelike, Local};
-    let now = Local::now().date_naive();
+    let now = jiff::ZonedDateTime::now().date();
     MontyDate {
-        year: now.year(),
+        year: i32::from(now.year()),
         month: now.month() as u8,
         day: now.day() as u8,
     }
@@ -1344,21 +1343,22 @@ fn current_date() -> MontyDate {
 
 /// Naive datetime (no tz) matches Python's `datetime.now()` without args.
 fn current_datetime(tz: Option<monty_types::MontyTimeZone>) -> MontyDateTime {
-    use chrono::{Datelike, Local, Timelike};
-    let now = match &tz {
-        Some(tz) => {
-            chrono::Utc::now().naive_utc() + chrono::Duration::seconds(i64::from(tz.offset_seconds))
-        }
-        None => Local::now().naive_local(),
+    use jiff::tz::{Offset, TimeZone};
+    let zone = match &tz {
+        // Monty only builds offsets strictly within ±24h, inside jiff's range,
+        // so the UTC fallback is unreachable.
+        Some(tz) => Offset::from_seconds(tz.offset_seconds).map_or(TimeZone::UTC, TimeZone::fixed),
+        None => TimeZone::system(),
     };
+    let now = jiff::Timestamp::now().to_zoned_datetime(zone).datetime();
     MontyDateTime {
-        year: now.year(),
+        year: i32::from(now.year()),
         month: now.month() as u8,
         day: now.day() as u8,
         hour: now.hour() as u8,
         minute: now.minute() as u8,
         second: now.second() as u8,
-        microsecond: now.nanosecond() / 1_000,
+        microsecond: (now.subsec_nanosecond() / 1_000) as u32,
         offset_seconds: tz.as_ref().map(|tz| tz.offset_seconds),
         timezone_name: tz.and_then(|tz| tz.name),
     }

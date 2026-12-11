@@ -105,6 +105,37 @@ def transform(data, args, env, headers, **_):
         .stderr(predicate::str::contains("Permission denied"));
 }
 
+/// Verify that update binary mode (`w+b`, positional writes since Monty 1.7)
+/// is denied and writes nothing.
+#[test]
+fn test_sandbox_open_update_binary_is_denied() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let target = dir.child("written.bin");
+    let mold = setup_mold(
+        &dir,
+        "sandbox_open_wb.py",
+        &format!(
+            r#"
+def transform(data, **_):
+    f = open({path:?}, "w+b")
+    f.write(b"payload")
+    return data
+"#,
+            path = target.path().to_str().unwrap()
+        ),
+    );
+
+    assert_cmd::cargo_bin_cmd!("fimod")
+        .arg("shape")
+        .args(["-m", &mold, "--input-format", "json"])
+        .write_stdin(r#"{"test": 1}"#)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("PermissionError"))
+        .stderr(predicate::str::contains("Permission denied"));
+    target.assert(predicate::path::missing());
+}
+
 /// Verify that subprocess cannot be imported.
 #[test]
 fn test_sandbox_no_subprocess() {
