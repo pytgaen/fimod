@@ -74,6 +74,20 @@ Implemented on branch `feat/monty-1.7.0` (2026-12-11):
     (`Bogus/Zone`) now yields UTC like libc and CPython, where chrono fell
     back to `/etc/localtime`.
 
+- `task outdated` follow-up (same branch): `serde-saphyr` 2.2 → 3.0.0 and
+  `notify` 8 → 9.0.0; `fancy-regex` kept at 0.20 by decision (Monty 1.7 pins
+  0.20; 0.21 would compile a second copy, +168 KB on the Linux release binary,
+  for the deprecated `re_*_fancy` helpers only), so `task outdated` still lists
+  it. Release binary: 14 037 216 → 14 130 976 bytes (+94 KB) for saphyr 3 +
+  notify 9.
+  - serde-saphyr 3: single-`!` local tags (`!str`, `!int`, …) no longer force a
+    type (`a: !str 123` → `123`, `b: !int "5"` → `"5"`); standard `!!` tags,
+    plain scalars, anchors/merge, error cases and YAML output compared
+    identical against the 2.2 build. Treated as a spec-conformance fix, not
+    breaking (decision).
+  - notify 9: fimod ignores event paths and kinds (it diffs file snapshots
+    after a quiet period), so the event changes do not apply; watch tests pass.
+
 Local verification: `task lint` (fmt, clippy, cargo-deny: advisories, bans,
 licenses, sources all ok), `task test` (248 lib, 3 bin, 479 cli, mold
 fixtures), `task lint:msrv` (Rust 1.98), `task doc:build` pass. Windows is
