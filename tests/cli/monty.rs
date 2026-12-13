@@ -168,6 +168,72 @@ def transform(data, **_):
 }
 
 #[test]
+fn test_monty_17_language_and_stdlib_additions() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let mold = super::helpers::setup_mold(
+        &dir,
+        "monty17.py",
+        r#"
+import colorsys
+import keyword
+import statistics
+from math import *
+from typing import cast
+
+class Base:
+    def kind(self):
+        return "base"
+
+class Child(Base):
+    pass
+
+def transform(data, **_):
+    xs = [r["v"] for r in data]
+    return {
+        "mean": statistics.mean(xs),
+        "median": statistics.median(xs),
+        "stdev": round(statistics.stdev(xs), 4),
+        "keyword": keyword.iskeyword("class"),
+        "hsv": [round(c, 3) for c in colorsys.rgb_to_hsv(1.0, 0.5, 0.0)],
+        "star_import": floor(2.5),
+        "cast": cast(int, 3),
+        "inherited": Child().kind(),
+        "issubclass": issubclass(Child, Base),
+        "bit_length": (255).bit_length(),
+        "round": round(2.675, 2),
+        "float_sum": sum([0.1] * 10),
+    }
+"#,
+    );
+    let output = assert_cmd::cargo_bin_cmd!("fimod")
+        .args(["s", "-m", &mold, "--output-format", "json-compact"])
+        .write_stdin(r#"[{"v":1},{"v":2},{"v":4},{"v":9}]"#)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let result: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(
+        result,
+        serde_json::json!({
+            "mean": 4,
+            "median": 3.0,
+            "stdev": 3.559,
+            "keyword": true,
+            "hsv": [0.083, 1.0, 1.0],
+            "star_import": 2,
+            "cast": 3,
+            "inherited": "base",
+            "issubclass": true,
+            "bit_length": 8,
+            "round": 2.67,
+            "float_sum": 1.0,
+        })
+    );
+}
+
+#[test]
 fn test_monty_decimal_result_is_not_serialized() {
     // Decimal output support is deferred (notes/ROADMAP.md); molds must convert explicitly.
     let dir = assert_fs::TempDir::new().unwrap();

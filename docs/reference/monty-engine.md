@@ -2,7 +2,7 @@
 
 Monty is a Python interpreter written in Rust from scratch by Pydantic. It is **not** CPython with restrictions, nor Python compiled to WASM. It is a custom bytecode VM that uses Ruff's parser to convert Python source into its own bytecode format.
 
-Fimod uses Monty (v1.6.0) as its execution engine for mold scripts.
+Fimod uses Monty (v1.7.0) as its execution engine for mold scripts.
 
 **Source**: [pydantic/monty](https://github.com/pydantic/monty) — [blog post](https://pydantic.dev/articles/pydantic-monty)
 
@@ -20,9 +20,11 @@ Fimod uses Monty (v1.6.0) as its execution engine for mold scripts.
 | Comprehensions | list, dict, set, generator expressions |
 | Type hints | Annotations preserved, used for type checking |
 | Classes and decorators | Classes with `__init__` and methods; function decorators |
+| Class inheritance | Base classes with C3 MRO, `issubclass()`; call base methods explicitly (`Base.method(self)`), zero-argument `super()` is not available; built-in types and exceptions cannot be subclassed |
 | Dataclasses | Defined in molds; `eq` and `frozen` options, `field()` / `default_factory`, `__post_init__` |
 | Match statements | `match` / `case` with literal, sequence, mapping, class and capture patterns |
-| Async/await | `async def`, `await`, `asyncio.gather` |
+| Async/await | `async def`, `await`, `asyncio.gather`, `asyncio.create_task`, `asyncio.wait`; `await` outside an async function is a syntax error |
+| Star imports | `from math import *` |
 | Exceptions | `try`/`except`/`finally`/`raise`, tracebacks |
 | Walrus operator | `:=` assignment expressions |
 | Chain comparisons | `a < b < c` |
@@ -69,12 +71,14 @@ Standard Python builtins: `len`, `range`, `enumerate`, `zip`, `map`, `filter`, `
 | Module | Status |
 |--------|--------|
 | `sys` | Version/constants and `print(..., file=sys.stderr)` |
-| `typing` | Supported (TYPE_CHECKING, annotations) |
-| `asyncio` | Supported (gather, run) |
+| `typing` | Supported (TYPE_CHECKING, annotations, `cast`, `assert_type`, `assert_never`) |
+| `asyncio` | Supported (`gather`, `run`, `create_task`, `wait`) |
 | `pathlib` | Supported (via `OsFunctionCall` — see Security section) |
 | `os` | Partial (getenv only — see Security section) |
 | `re` | Supported — compile, search, match, fullmatch, findall, sub, split, finditer, escape; flags: IGNORECASE, MULTILINE, DOTALL, ASCII |
 | `math` | Supported — ~50 functions (floor, ceil, sqrt, log, sin, cos, factorial, gcd, lcm, comb…) + constants (pi, e, tau, inf, nan) |
+| `statistics` | Descriptive statistics (`mean`, `median`, `stdev`, …) |
+| `keyword`, `colorsys`, `stat` | Bundled from the CPython standard library |
 | `datetime` | Supported — `date`, `datetime`, `time`, `timedelta`, `timezone`; arithmetic, `.isoformat()`, `.strftime()`, `.today()`, `.now()`, `.utcnow()` |
 | `json` | Supported — `json.dumps()`, `json.loads()`. ~2x faster than CPython for loads, ~1.65x for dumps (v0.0.11 string cache + lookup-table escaping). Rarely needed: fimod handles JSON parsing/serialization in Rust. Useful only for edge cases like building a JSON string inside a text template |
 | `collections` | `Counter`, `defaultdict`, `deque`, `namedtuple` |
@@ -253,7 +257,7 @@ The `fimod monty repl` command opens an interactive Python session powered by Mo
 
 ```
 $ fimod monty repl
-Monty REPL v1.6.0 — fimod v0.12.1 (exit or Ctrl+D to quit)
+Monty REPL v1.7.0 — fimod v0.14.0 (exit or Ctrl+D to quit)
 >>> data = {"name": "Alice", "age": 30}
 >>> data["name"].upper()
 'ALICE'

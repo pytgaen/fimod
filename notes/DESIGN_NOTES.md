@@ -350,3 +350,8 @@ uncommitted idea in `ROADMAP.md`.
 Monty 1.6 adds `CreateExclusive` (exclusive file creation returning a handle,
 groundwork for `tempfile`; no sandbox Python API yet). It shares the `open()` arm
 and raises `PermissionError`, since `None` would not be a file object.
+
+Monty 1.7 adds `WriteBytesAt` (positional writes on a handle opened in `w+b`).
+It also shares the `open()` arm and raises `PermissionError`: answering `None`
+would silently drop a write. It is unreachable while `open()` is denied; revisit
+it with `[[mount]]` filesystem access.
