@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt;
 use std::io::{BufRead, Cursor, Read, Write};
 use std::path::Path;
@@ -78,7 +79,7 @@ pub struct CsvOptions {
     pub delimiter: u8,
     /// Field delimiter for output (if None, uses `delimiter`)
     pub output_delimiter: Option<u8>,
-    /// Don't read the first line as header (generate col0, col1, ...)
+    /// Read headerless rows as arrays unless explicit names are supplied.
     pub no_input_header: bool,
     /// Don't write a header line in output
     pub no_output_header: bool,
@@ -723,26 +724,7 @@ pub fn resolve_format(
 /// - When headers are present (from file or --csv-header): rows are objects, returns `Some(headers)`
 /// - When headerless (--csv-no-input-header without --csv-header): rows are arrays, returns `None`
 pub fn parse_csv(content: &str, opts: &CsvOptions) -> Result<(Value, Option<Vec<String>>)> {
-    let cursor = Cursor::new(content.as_bytes());
-    let mut rdr = csv::ReaderBuilder::new()
-        .delimiter(opts.delimiter)
-        .has_headers(!opts.no_input_header && opts.header_names.is_none())
-        .from_reader(cursor);
-
-    // Determine if we have named headers or are in headerless mode
-    let header_mode: HeaderMode = if let Some(ref names) = opts.header_names {
-        HeaderMode::Named(names.clone())
-    } else if opts.no_input_header {
-        HeaderMode::Headerless
-    } else {
-        let h = rdr
-            .headers()
-            .context("Failed to read CSV headers")?
-            .iter()
-            .map(|h| h.to_string())
-            .collect();
-        HeaderMode::Named(h)
-    };
+    let (mut rdr, header_mode) = csv_reader(Cursor::new(content.as_bytes()), opts)?;
 
     match header_mode {
         HeaderMode::Named(headers) => {
@@ -791,6 +773,38 @@ enum HeaderMode {
     Headerless,
 }
 
+fn csv_reader<R: Read>(input: R, opts: &CsvOptions) -> Result<(csv::Reader<R>, HeaderMode)> {
+    let mut rdr = csv::ReaderBuilder::new()
+        .delimiter(opts.delimiter)
+        .has_headers(!opts.no_input_header && opts.header_names.is_none())
+        .from_reader(input);
+
+    if opts.no_input_header && opts.header_names.is_none() {
+        return Ok((rdr, HeaderMode::Headerless));
+    }
+
+    // With explicit names, headers() gives the first data row without consuming it.
+    let first = rdr.headers().context("Failed to read CSV headers")?;
+    let headers = opts
+        .header_names
+        .clone()
+        .unwrap_or_else(|| first.iter().map(str::to_owned).collect());
+    let mut seen = HashSet::with_capacity(headers.len());
+    for name in &headers {
+        if !seen.insert(name) {
+            bail!("Duplicate CSV header {name:?}");
+        }
+    }
+    // A short --csv-header leaves the remaining fields with generated names.
+    for i in headers.len()..first.len() {
+        let name = format!("col{i}");
+        if seen.contains(&name) {
+            bail!("Duplicate CSV header {name:?}");
+        }
+    }
+    Ok((rdr, HeaderMode::Named(headers)))
+}
+
 /// Parse CSV content directly into a MontyObject, bypassing the serde_json::Value intermediate.
 ///
 /// Returns `(MontyObject, Option<Vec<String>>)` with the same semantics as `parse_csv`:
@@ -802,25 +816,7 @@ pub fn csv_to_monty(
     content: &str,
     opts: &CsvOptions,
 ) -> Result<(MontyObject, Option<Vec<String>>)> {
-    let cursor = Cursor::new(content.as_bytes());
-    let mut rdr = csv::ReaderBuilder::new()
-        .delimiter(opts.delimiter)
-        .has_headers(!opts.no_input_header && opts.header_names.is_none())
-        .from_reader(cursor);
-
-    let header_mode: HeaderMode = if let Some(ref names) = opts.header_names {
-        HeaderMode::Named(names.clone())
-    } else if opts.no_input_header {
-        HeaderMode::Headerless
-    } else {
-        let h = rdr
-            .headers()
-            .context("Failed to read CSV headers")?
-            .iter()
-            .map(|h| h.to_string())
-            .collect();
-        HeaderMode::Named(h)
-    };
+    let (mut rdr, header_mode) = csv_reader(Cursor::new(content.as_bytes()), opts)?;
 
     // Pre-allocate: assume ~60 bytes per row as a rough heuristic
     let estimated_rows = content.len() / 60;
