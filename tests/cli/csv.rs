@@ -17,6 +17,53 @@ fn test_csv_with_header() {
 }
 
 #[test]
+fn test_csv_rejects_duplicate_headers() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let input = setup_input(&dir, "duplicate.csv", "name,name\nleft,right\n");
+
+    assert_cmd::cargo_bin_cmd!("fimod")
+        .arg("shape")
+        .args(["-i", &input, "-e", "data", "--output-format", "json"])
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicate::str::contains("Duplicate CSV header \"name\""));
+}
+
+#[test]
+fn test_csv_rejects_duplicate_custom_headers() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let input = setup_input(&dir, "raw.csv", "left,right\n");
+
+    // A short list generates col1 for the second field.
+    for header in ["name,name", "col1"] {
+        assert_cmd::cargo_bin_cmd!("fimod")
+            .arg("shape")
+            .args(["-i", &input, "-e", "data[0]", "--csv-header", header])
+            .args(["--output-format", "json"])
+            .assert()
+            .failure()
+            .stdout("")
+            .stderr(predicate::str::contains("Duplicate CSV header"));
+    }
+}
+
+#[test]
+fn test_csv_short_header_keeps_non_conflicting_fields() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let input = setup_input(&dir, "raw.csv", "left,right\n");
+
+    assert_cmd::cargo_bin_cmd!("fimod")
+        .arg("shape")
+        .args(["-i", &input, "-e", "data", "--csv-header", "col2"])
+        .args(["--output-format", "json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"col2\": \"left\""))
+        .stdout(predicate::str::contains("\"col1\": \"right\""));
+}
+
+#[test]
 fn test_csv_to_csv() {
     let dir = assert_fs::TempDir::new().unwrap();
     let input = setup_input(&dir, "test.csv", "name,age\nAlice,30\n");

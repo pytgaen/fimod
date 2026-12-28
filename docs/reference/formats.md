@@ -96,7 +96,9 @@ cat *.json | fimod s --slurp -e 'data' --output-format ndjson
 
 ## 📊 CSV (`.csv`, `.tsv`)
 
-- **Input**: Parsed as an **array of objects**. Each row becomes a dict where keys are column headers.
+- **Input**: With named columns, each row becomes an object. Duplicate input
+  names cause an error because one value would overwrite another. This includes
+  names supplied by `--csv-header` and any generated names for extra fields.
 - **Output**: Serialized from an array of objects. By default, keys of the
   first object become headers. Use `--csv-header` for an explicit output schema
   or `--csv-scan` to scan more rows for columns.
@@ -110,7 +112,7 @@ cat *.json | fimod s --slurp -e 'data' --output-format ndjson
 |--------|-------------|
 | `--csv-delimiter <char>` | Separator character (default: `,`). Use `\t` for TSV. |
 | `--csv-output-delimiter <char>` | Separator for output (defaults to `--csv-delimiter`). |
-| `--csv-no-input-header` | No header in input — columns named `col0`, `col1`, ... |
+| `--csv-no-input-header` | Read rows as arrays unless `--csv-header` supplies names. |
 | `--csv-no-output-header` | Don't write header row in output. |
 | `--csv-header "a,b,c"` | Explicit input column names; also an explicit output schema for object rows. |
 | `--csv-scan <N>` | Rows to scan for object-output columns (`1` default, `0` = all rows). |
